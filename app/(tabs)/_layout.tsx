@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { House } from 'lucide-react-native';
+import { ChartPie, House, List, UserRound } from 'lucide-react-native';
 
 export default function TabLayout() {
   return (
@@ -18,6 +18,27 @@ export default function TabLayout() {
         options={{
           title: 'Inicio',
           tabBarIcon: ({ color, size }) => <House color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="transactions"
+        options={{
+          title: 'Historial',
+          tabBarIcon: ({ color, size }) => <List color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="metrics"
+        options={{
+          title: 'Métricas',
+          tabBarIcon: ({ color, size }) => <ChartPie color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Perfil',
+          tabBarIcon: ({ color, size }) => <UserRound color={color} size={size} />,
         }}
       />
     </Tabs>

@@ -1,33 +1,40 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { AppText, IconBadge } from '@/components/ui';
-import { getCategory } from '@/data/mock';
+import { getCategoryStyle } from '@/lib/categories';
+import type { Currency } from '@/lib/currency';
 import { formatCurrency } from '@/lib/format';
-import type { Transaction } from '@/types/finance';
+import type { TransactionRow as TransactionRowType } from '@/types/database';
 
 export type TransactionRowProps = {
-  transaction: Transaction;
+  transaction: TransactionRowType;
+  currency: Currency;
+  categoryName: string | null;
 };
 
-export function TransactionRow({ transaction }: TransactionRowProps) {
-  const category = getCategory(transaction.categoryId);
+export function TransactionRow({
+  transaction,
+  currency,
+  categoryName,
+}: TransactionRowProps) {
+  const { icon, color } = getCategoryStyle(categoryName);
   const isIncome = transaction.type === 'income';
 
   return (
-    <Pressable className="flex-row items-center gap-3 rounded-2xl bg-slate-900 p-3 active:opacity-80">
-      <IconBadge icon={category.icon} color={category.color} backgroundColor="bg-slate-800" />
+    <View className="flex-row items-center gap-3 rounded-2xl bg-slate-900 p-3">
+      <IconBadge icon={icon} color={color} backgroundColor="bg-slate-800" />
       <View className="flex-1 gap-0.5">
         <AppText variant="bodyMedium" className="text-white">
           {transaction.title}
         </AppText>
         <AppText variant="body" className="text-sm text-slate-500">
-          {category.name}
+          {categoryName ?? 'Sin categoría'}
         </AppText>
       </View>
       <AppText variant="bodyBold" className={isIncome ? 'text-emerald-400' : 'text-rose-400'}>
         {isIncome ? '+' : '-'}
-        {formatCurrency(transaction.amount)}
+        {formatCurrency(transaction.amount, currency, transaction.type)}
       </AppText>
-    </Pressable>
+    </View>
   );
 }
