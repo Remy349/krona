@@ -2,9 +2,7 @@ import { create } from 'zustand';
 
 import {
   createTransaction,
-  deleteTransaction,
   fetchTransactions,
-  type TransactionFilters,
 } from '@/services/transaction-service';
 import type { TransactionRow, TransactionType } from '@/types/database';
 
@@ -12,7 +10,7 @@ type TransactionState = {
   transactions: TransactionRow[];
   isLoading: boolean;
   error: string | null;
-  loadTransactions: (userId: string, filters?: TransactionFilters) => Promise<void>;
+  loadTransactions: (userId: string) => Promise<void>;
   addTransaction: (input: {
     userId: string;
     categoryId: string | null;
@@ -22,18 +20,17 @@ type TransactionState = {
     transactionDate: string;
     note?: string | null;
   }) => Promise<boolean>;
-  removeTransaction: (transactionId: string) => Promise<boolean>;
 };
 
-export const useTransactionStore = create<TransactionState>((set, get) => ({
+export const useTransactionStore = create<TransactionState>((set) => ({
   transactions: [],
   isLoading: false,
   error: null,
 
-  loadTransactions: async (userId, filters = {}) => {
+  loadTransactions: async (userId) => {
     set({ isLoading: true, error: null });
     try {
-      const transactions = await fetchTransactions(userId, filters);
+      const transactions = await fetchTransactions(userId);
       set({ transactions, isLoading: false });
     } catch {
       set({ error: 'No se pudieron cargar las transacciones.', isLoading: false });
@@ -48,20 +45,6 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
           transactions: [transaction, ...state.transactions],
         }));
       }
-      return true;
-    } catch {
-      return false;
-    }
-  },
-
-  removeTransaction: async (transactionId) => {
-    try {
-      await deleteTransaction(transactionId);
-      set((state) => ({
-        transactions: state.transactions.filter(
-          (transaction) => transaction.id !== transactionId,
-        ),
-      }));
       return true;
     } catch {
       return false;

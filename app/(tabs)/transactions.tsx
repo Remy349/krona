@@ -1,12 +1,12 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { FlashList } from '@shopify/flash-list';
-import { BlurView } from 'expo-blur';
 import { CalendarRange, Search } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 
-import { AppText, Button, Card } from '@/components/ui';
+import { AppText, Card } from '@/components/ui';
 import { TransactionRow } from '@/components/finance/transaction-row';
 import { useAuthStore } from '@/store/auth-store';
 import { useCategoryStore } from '@/store/category-store';
@@ -17,7 +17,7 @@ import type { TransactionType } from '@/types/database';
 export default function TransactionsScreen() {
   const user = useAuthStore((state) => state.user);
   const currency = useCurrencyStore((state) => state.currency);
-  const { transactions, isLoading, loadTransactions, removeTransaction } = useTransactionStore();
+  const { transactions, isLoading, loadTransactions } = useTransactionStore();
   const { categories, loadCategories } = useCategoryStore();
 
   const [search, setSearch] = useState('');
@@ -26,34 +26,39 @@ export default function TransactionsScreen() {
   const [showToPicker, setShowToPicker] = useState(false);
   const [from, setFrom] = useState<string | null>(null);
   const [to, setTo] = useState<string | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const userId = user?.id;
 
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-    loadCategories(userId);
-  }, [userId, loadCategories]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) {
+        return;
+      }
+      loadTransactions(userId);
+      loadCategories(userId);
+    }, [userId, loadTransactions, loadCategories]),
+  );
 
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      loadTransactions(userId, { type, from, to, search: search || null });
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [userId, search, type, from, to, loadTransactions]);
-
-  const confirmDelete = async () => {
-    if (!pendingDeleteId) {
-      return;
-    }
-    await removeTransaction(pendingDeleteId);
-    setPendingDeleteId(null);
-  };
+  const filtered = useMemo(() => {
+    return transactions.filter((transaction) => {
+      if (type && transaction.type !== type) {
+        return false;
+      }
+      if (search) {
+        const normalized = search.trim().toLowerCase();
+        if (!transaction.title.toLowerCase().includes(normalized)) {
+          return false;
+        }
+      }
+      if (from && transaction.transaction_date < from) {
+        return false;
+      }
+      if (to && transaction.transaction_date > to) {
+        return false;
+      }
+      return true;
+    });
+  }, [transactions, type, search, from, to]);
 
   return (
     <SafeAreaView className="flex-1 bg-slate-950" edges={['top']}>
@@ -82,9 +87,8 @@ export default function TransactionsScreen() {
               <Pressable
                 key={label}
                 onPress={() => setType(option)}
-                className={`rounded-xl px-4 py-2 ${
-                  isActive ? 'bg-emerald-500' : 'bg-slate-900'
-                }`}>
+                className={`rounded-xl px-4 py-2 ${isActive ? 'bg-emerald-500' : 'bg-slate-900'
+                  }`}>
                 <AppText
                   variant="bodyMedium"
                   className={isActive ? 'text-slate-950' : 'text-slate-400'}>
@@ -129,27 +133,19 @@ export default function TransactionsScreen() {
 
       <FlashList
         className="mt-4"
-        data={transactions}
+        data={filtered}
         renderItem={({ item }) => (
-          <View className="flex-row items-center gap-2">
-            <TransactionRow
-              transaction={item}
-              currency={currency}
-              categoryName={
-                categories.find((category) => category.id === item.category_id)?.name ?? null
-              }
-            />
-            <Pressable
-              onPress={() => setPendingDeleteId(item.id)}
-              className="rounded-2xl bg-rose-500/10 p-3 active:opacity-60">
-              <AppText variant="bodyBold" className="text-rose-400">
-                Eliminar
-              </AppText>
-            </Pressable>
-          </View>
+          <TransactionRow
+            transaction={item}
+            currency={currency}
+            categoryName={
+              categories.find((category) => category.id === item.category_id)?.name ?? null
+            }
+          />
         )}
         keyExtractor={(item) => item.id}
-        contentContainerClassName="gap-3 px-5 pb-8"
+        ItemSeparatorComponent={() => <View className="h-2" />}
+        contentContainerClassName="gap-2 px-5 pb-8"
         ListEmptyComponent={
           isLoading ? null : (
             <Card className="items-center gap-2">
@@ -186,51 +182,6 @@ export default function TransactionsScreen() {
           }}
         />
       ) : null}
-
-      {pendingDeleteId ? (
-        <ConfirmDeleteModal
-          onCancel={() => setPendingDeleteId(null)}
-          onConfirm={confirmDelete}
-        />
-      ) : null}
     </SafeAreaView>
-  );
-}
-
-function ConfirmDeleteModal({
-  onCancel,
-  onConfirm,
-}: {
-  onCancel: () => void;
-  onConfirm: () => Promise<void>;
-}) {
-  return (
-    <View className="absolute inset-0 z-50">
-      <BlurView intensity={40} tint="dark" className="absolute inset-0" />
-      <View className="flex-1 items-center justify-center px-8">
-        <Card className="w-full gap-5">
-          <AppText variant="bodyBold" className="text-lg text-white">
-            Eliminar transacción
-          </AppText>
-          <AppText variant="body" className="text-slate-400">
-            Esta acción no se puede deshacer. ¿Deseas continuar?
-          </AppText>
-          <View className="flex-row gap-3">
-            <Button
-              title="Cancelar"
-              variant="outline"
-              className="flex-1"
-              onPress={onCancel}
-            />
-            <Button
-              title="Eliminar"
-              variant="danger"
-              className="flex-1"
-              onPress={onConfirm}
-            />
-          </View>
-        </Card>
-      </View>
-    </View>
   );
 }
