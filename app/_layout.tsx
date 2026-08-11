@@ -12,7 +12,7 @@ import { fontConfig } from '@/constants/fonts';
 import { useAuthStore } from '@/store/auth-store';
 import { useCurrencyStore } from '@/store/currency-store';
 
-SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.preventAutoHideAsync().catch(() => { });
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -31,7 +31,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (fontsLoaded && isHydrated && currencyHydrated) {
-      SplashScreen.hideAsync().catch(() => {});
+      SplashScreen.hideAsync().catch(() => { });
     }
   }, [fontsLoaded, isHydrated, currencyHydrated]);
 

@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list';
 import { Clock } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 
 import { AppText, Card } from '@/components/ui';
 import { formatDateTime, formatSessionDuration } from '@/lib/format';
@@ -49,11 +50,13 @@ export default function SessionsScreen() {
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    if (user) {
-      loadSessions(user.id);
-    }
-  }, [user, loadSessions]);
+  useFocusEffect(
+    useCallback(() => {
+      if (user) {
+        loadSessions(user.id);
+      }
+    }, [user, loadSessions]),
+  );
 
   return (
     <View className="flex-1 bg-slate-950">
@@ -61,7 +64,8 @@ export default function SessionsScreen() {
         data={sessions}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <SessionRow session={item} />}
-        contentContainerClassName="gap-3 p-5"
+        ItemSeparatorComponent={() => <View className="h-2" />}
+        contentContainerClassName="gap-2 p-5"
         ListHeaderComponent={
           stats ? (
             <Card className="gap-2">
