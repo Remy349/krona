@@ -1,6 +1,6 @@
-import { create } from 'zustand';
+import { useMemo } from 'react';
 
-import { fetchTransactions } from '@/services/transaction-service';
+import { useTransactionStore } from '@/store/transaction-store';
 import type { TransactionRow } from '@/types/database';
 
 export type CategoryMetric = {
@@ -13,14 +13,13 @@ export type MonthlyMetric = {
   month: string;
   income: number;
   expense: number;
+  net: number;
 };
 
-type MetricsState = {
-  isLoading: boolean;
-  error: string | null;
-  expensesByCategory: CategoryMetric[];
-  monthlySeries: MonthlyMetric[];
-  loadMetrics: (userId: string) => Promise<void>;
+export type NetPoint = {
+  date: string;
+  label: string;
+  net: number;
 };
 
 function monthKey(date: string): string {
@@ -54,6 +53,7 @@ function buildMonthlySeries(transactions: TransactionRow[]): MonthlyMetric[] {
       month: monthLabel(month),
       income: totals.income,
       expense: totals.expense,
+      net: totals.income - totals.expense,
     }));
 }
 
@@ -79,23 +79,37 @@ function buildExpensesByCategory(transactions: TransactionRow[]): CategoryMetric
   return Array.from(grouped.values()).sort((a, b) => b.amount - a.amount);
 }
 
-export const useMetricsStore = create<MetricsState>((set) => ({
-  isLoading: false,
-  error: null,
-  expensesByCategory: [],
-  monthlySeries: [],
+function dateLabel(date: string): string {
+  const [, month, day] = date.split('-');
+  return `${day}/${month.slice(1)}`;
+}
 
-  loadMetrics: async (userId) => {
-    set({ isLoading: true, error: null });
-    try {
-      const transactions = await fetchTransactions(userId);
-      set({
-        expensesByCategory: buildExpensesByCategory(transactions),
-        monthlySeries: buildMonthlySeries(transactions),
-        isLoading: false,
-      });
-    } catch {
-      set({ error: 'No se pudieron cargar las métricas.', isLoading: false });
-    }
-  },
-}));
+function buildNetSeries(transactions: TransactionRow[]): NetPoint[] {
+  const sorted = [...transactions].sort((a, b) =>
+    a.transaction_date.localeCompare(b.transaction_date),
+  );
+
+  let running = 0;
+
+  return sorted.map((transaction) => {
+    running += transaction.type === 'income' ? transaction.amount : -transaction.amount;
+    return {
+      date: transaction.transaction_date,
+      label: dateLabel(transaction.transaction_date),
+      net: running,
+    };
+  });
+}
+
+export function useMetrics() {
+  const transactions = useTransactionStore((state) => state.transactions);
+
+  return useMemo(
+    () => ({
+      expensesByCategory: buildExpensesByCategory(transactions),
+      monthlySeries: buildMonthlySeries(transactions),
+      netSeries: buildNetSeries(transactions),
+    }),
+    [transactions],
+  );
+}

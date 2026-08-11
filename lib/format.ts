@@ -52,6 +52,18 @@ export function formatDateTime(iso: string): string {
   return dateTimeFormatter.format(new Date(iso));
 }
 
+export function formatAxisValue(amountNio: number, currency: Currency, type: TransactionType): string {
+  const value = convertAmount(amountNio, currency, type);
+  const prefix = currency === 'NIO' ? 'C$' : '$';
+  const abs = Math.abs(value);
+
+  if (abs >= 1000) {
+    return `${prefix} ${(value / 1000).toFixed(1).replace('.0', '')}k`;
+  }
+
+  return `${prefix} ${Math.round(value)}`;
+}
+
 export function formatDate(iso: string): string {
   return dateFormatter.format(new Date(iso));
 }

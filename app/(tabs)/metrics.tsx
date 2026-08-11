@@ -1,33 +1,38 @@
 import { BarChart, LineChart, PieChart } from 'react-native-gifted-charts';
-import { useEffect } from 'react';
+import { useCallback, useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 
 import { AppText, Card } from '@/components/ui';
 import { getCategoryStyle } from '@/lib/categories';
-import { formatCurrency } from '@/lib/format';
+import { formatAxisValue, formatCurrency } from '@/lib/format';
 import { useAuthStore } from '@/store/auth-store';
 import { useCategoryStore } from '@/store/category-store';
 import { useCurrencyStore } from '@/store/currency-store';
-import { useMetricsStore } from '@/store/metrics-store';
+import { useMetrics } from '@/store/metrics-store';
+import { useTransactionStore } from '@/store/transaction-store';
 
 const CHART_COLORS = ['#34d399', '#f472b6', '#fbbf24', '#38bdf8', '#a78bfa', '#fb7185', '#2dd4bf', '#94a3b8'];
 
 export default function MetricsScreen() {
   const user = useAuthStore((state) => state.user);
   const currency = useCurrencyStore((state) => state.currency);
-  const { expensesByCategory, monthlySeries, isLoading, loadMetrics } = useMetricsStore();
+  const { expensesByCategory, monthlySeries, netSeries } = useMetrics();
+  const { isLoading, loadTransactions } = useTransactionStore();
   const { categories, loadCategories } = useCategoryStore();
 
   const userId = user?.id;
 
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-    loadCategories(userId);
-    loadMetrics(userId);
-  }, [userId, loadCategories, loadMetrics]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) {
+        return;
+      }
+      loadTransactions(userId);
+      loadCategories(userId);
+    }, [userId, loadTransactions, loadCategories]),
+  );
 
   const categoryName = (categoryId: string | null) => {
     if (!categoryId) {
@@ -36,23 +41,57 @@ export default function MetricsScreen() {
     return categories.find((category) => category.id === categoryId)?.name ?? 'Sin categoría';
   };
 
+  const totalExpenses = useMemo(
+    () => expensesByCategory.reduce((sum, metric) => sum + metric.amount, 0),
+    [expensesByCategory],
+  );
+
+  const hasNetNegative = useMemo(
+    () => netSeries.some((point) => point.net < 0),
+    [netSeries],
+  );
+
+  const netMin = useMemo(() => {
+    const min = Math.min(...netSeries.map((point) => point.net), 0);
+    return min < 0 ? min : 0;
+  }, [netSeries]);
+
+  const formatAxis = (label: string) => {
+    const value = Number(label);
+    return Number.isNaN(value) ? label : formatAxisValue(value, currency, 'income');
+  };
+
   const pieData = expensesByCategory.map((metric, index) => ({
     value: metric.amount,
     color: getCategoryStyle(categoryName(metric.categoryId)).color ?? CHART_COLORS[index % CHART_COLORS.length],
-    text: `${Math.round((metric.amount / (expensesByCategory.reduce((sum, item) => sum + item.amount, 0) || 1)) * 100)}%`,
+    gradientCenterColor: getCategoryStyle(categoryName(metric.categoryId)).color ?? CHART_COLORS[index % CHART_COLORS.length],
   }));
 
-  const lineData = monthlySeries.flatMap((metric) => [
-    { value: metric.income, label: metric.month },
-    { value: metric.expense, label: '' },
+  const barData = monthlySeries.flatMap((metric) => [
+    {
+      value: metric.income,
+      frontColor: '#34d399',
+      gradientColor: '#059669',
+      spacing: 16,
+      label: metric.month,
+      roundedTop: true,
+    },
+    {
+      value: metric.expense,
+      frontColor: '#fb7185',
+      gradientColor: '#e11d48',
+      spacing: 6,
+      roundedTop: true,
+    },
   ]);
 
-  const barData = monthlySeries.map((metric) => ({
-    value: metric.income,
-    label: metric.month,
-    frontColor: '#34d399',
-    spacing: 8,
+  const lineData = netSeries.map((point) => ({
+    value: point.net,
+    label: point.label,
+    labelTextStyle: { color: '#64748b', fontSize: 10 },
   }));
+
+  const axisTextStyle = { color: '#64748b', fontSize: 10 };
 
   return (
     <SafeAreaView className="flex-1 bg-slate-950" edges={['top']}>
@@ -74,33 +113,48 @@ export default function MetricsScreen() {
               <PieChart
                 data={pieData}
                 donut
-                radius={90}
-                innerRadius={60}
-                showText
-                textColor="#020617"
-                textSize={12}
-              />
-              <View className="gap-2">
-                {expensesByCategory.map((metric, index) => (
-                  <View key={index} className="flex-row items-center justify-between">
-                    <View className="flex-row items-center gap-2">
-                      <View
-                        className="h-3 w-3 rounded-full"
-                        style={{
-                          backgroundColor:
-                            getCategoryStyle(categoryName(metric.categoryId)).color ??
-                            CHART_COLORS[index % CHART_COLORS.length],
-                        }}
-                      />
-                      <AppText variant="body" className="text-slate-400">
-                        {categoryName(metric.categoryId)}
-                      </AppText>
-                    </View>
-                    <AppText variant="bodyMedium" className="text-white">
-                      {formatCurrency(metric.amount, currency, 'expense')}
+                radius={100}
+                innerRadius={72}
+                showGradient
+                focusOnPress
+                toggleFocusOnPress
+                centerLabelComponent={() => (
+                  <View className="items-center">
+                    <AppText variant="bodyMedium" className="text-xs text-slate-500">
+                      Total gastos
+                    </AppText>
+                    <AppText variant="display" className="text-xl text-white">
+                      {formatCurrency(totalExpenses, currency, 'expense', true)}
                     </AppText>
                   </View>
-                ))}
+                )}
+              />
+              <View className="gap-2">
+                {expensesByCategory.map((metric, index) => {
+                  const color =
+                    getCategoryStyle(categoryName(metric.categoryId)).color ??
+                    CHART_COLORS[index % CHART_COLORS.length];
+                  const percentage = totalExpenses > 0
+                    ? Math.round((metric.amount / totalExpenses) * 100)
+                    : 0;
+
+                  return (
+                    <View key={index} className="flex-row items-center justify-between">
+                      <View className="flex-row items-center gap-2">
+                        <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                        <AppText variant="body" className="text-slate-400">
+                          {categoryName(metric.categoryId)}
+                        </AppText>
+                        <AppText variant="body" className="text-xs text-slate-500">
+                          {percentage}%
+                        </AppText>
+                      </View>
+                      <AppText variant="bodyMedium" className="text-white">
+                        {formatCurrency(metric.amount, currency, 'expense')}
+                      </AppText>
+                    </View>
+                  );
+                })}
               </View>
             </>
           ) : (
@@ -111,9 +165,25 @@ export default function MetricsScreen() {
         </Card>
 
         <Card className="gap-4">
-          <AppText variant="bodyBold" className="text-lg text-white">
-            Ingresos del mes
-          </AppText>
+          <View className="flex-row items-center justify-between">
+            <AppText variant="bodyBold" className="text-lg text-white">
+              Ingresos vs Gastos
+            </AppText>
+            <View className="flex-row items-center gap-3">
+              <View className="flex-row items-center gap-1">
+                <View className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                <AppText variant="body" className="text-xs text-slate-400">
+                  Ingresos
+                </AppText>
+              </View>
+              <View className="flex-row items-center gap-1">
+                <View className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+                <AppText variant="body" className="text-xs text-slate-400">
+                  Gastos
+                </AppText>
+              </View>
+            </View>
+          </View>
           {isLoading ? (
             <AppText variant="body" className="text-slate-400">
               Cargando…
@@ -121,16 +191,18 @@ export default function MetricsScreen() {
           ) : barData.length > 0 ? (
             <BarChart
               data={barData}
-              height={160}
-              barWidth={22}
-              initialSpacing={20}
-              spacing={20}
+              height={180}
+              barWidth={16}
+              showGradient
+              roundedTop
+              noOfSections={3}
               hideRules
               yAxisThickness={0}
               xAxisThickness={0}
-              showFractionalValues={false}
-              yAxisTextStyle={{ color: '#64748b' }}
-              xAxisLabelTextStyle={{ color: '#64748b', fontSize: 10 }}
+              formatYLabel={formatAxis}
+              yAxisTextStyle={axisTextStyle}
+              xAxisLabelTextStyle={axisTextStyle}
+              yAxisTextNumberOfLines={1}
             />
           ) : (
             <AppText variant="body" className="text-slate-400">
@@ -140,9 +212,16 @@ export default function MetricsScreen() {
         </Card>
 
         <Card className="gap-4">
-          <AppText variant="bodyBold" className="text-lg text-white">
-            Evolución mensual
-          </AppText>
+          <View className="flex-row items-center justify-between">
+            <AppText variant="bodyBold" className="text-lg text-white">
+              Saldo acumulado
+            </AppText>
+            <View className="rounded-full bg-slate-800 px-2 py-0.5">
+              <AppText variant="body" className="text-xs text-slate-400">
+                Ingresos − Gastos
+              </AppText>
+            </View>
+          </View>
           {isLoading ? (
             <AppText variant="body" className="text-slate-400">
               Cargando…
@@ -150,15 +229,27 @@ export default function MetricsScreen() {
           ) : lineData.length > 0 ? (
             <LineChart
               data={lineData}
-              height={160}
+              height={180}
+              areaChart
               curved
               thickness={2}
               color="#34d399"
-              hideDataPoints
+              startFillColor="#34d399"
+              endFillColor="#020617"
+              startOpacity={0.35}
+              endOpacity={0.02}
+              dataPointsRadius={4}
+              dataPointsColor="#34d399"
+              dataPointsShape="circle"
+              noOfSections={3}
+              hideRules
               yAxisThickness={0}
               xAxisThickness={0}
-              yAxisTextStyle={{ color: '#64748b' }}
-              xAxisLabelTextStyle={{ color: '#64748b', fontSize: 10 }}
+              formatYLabel={formatAxis}
+              yAxisTextStyle={axisTextStyle}
+              xAxisLabelTextStyle={axisTextStyle}
+              mostNegativeValue={hasNetNegative ? netMin : undefined}
+              noOfSectionsBelowXAxis={hasNetNegative ? 1 : 0}
             />
           ) : (
             <AppText variant="body" className="text-slate-400">
