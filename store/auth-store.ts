@@ -8,8 +8,15 @@ import {
   updatePassword,
 } from '@/services/auth-service';
 import { fetchProfile, updateProfileFullName } from '@/services/profile-service';
-import { createSession, endSession } from '@/services/session-service';
+import {
+  createSession,
+  endSession,
+  fetchSessions,
+} from '@/services/session-service';
 import { supabase } from '@/utils/supabase';
+
+let initializePromise: Promise<void> | null = null;
+let authSubscription: { unsubscribe: () => void } | null = null;
 
 type AuthResult =
   | { ok: true }
@@ -59,44 +66,68 @@ async function registerSession(userId: string): Promise<string | null> {
   }
 }
 
+async function resumeSession(userId: string): Promise<string | null> {
+  try {
+    const sessions = await fetchSessions(userId);
+    const active = sessions.find((session) => session.is_active);
+    return active?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isHydrated: false,
   currentSessionId: null,
 
-  initialize: async () => {
-    const { data } = await supabase.auth.getSession();
-    const hasSession = data.session !== null;
-
-    let user: AuthUser | null = null;
-    let sessionId: string | null = null;
-
-    if (hasSession) {
-      user = await resolveUser();
-      if (user) {
-        sessionId = await registerSession(user.id);
-      }
+  initialize: () => {
+    if (initializePromise) {
+      return initializePromise;
     }
 
-    set({
-      user,
-      currentSessionId: sessionId,
-      isHydrated: true,
-    });
+    initializePromise = (async () => {
+      const { data } = await supabase.auth.getSession();
+      const hasSession = data.session !== null;
 
-    supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') {
-        set({ user: null, currentSessionId: null });
-      } else if (event === 'SIGNED_IN') {
-        resolveUser().then((nextUser) => {
-          if (nextUser) {
-            registerSession(nextUser.id).then((id) =>
-              set({ user: nextUser, currentSessionId: id }),
-            );
+      let user: AuthUser | null = null;
+      let sessionId: string | null = null;
+
+      if (hasSession) {
+        user = await resolveUser();
+        if (user) {
+          // Reuse the active login session; opening the app must not create a row.
+          sessionId = await resumeSession(user.id);
+        }
+      }
+
+      set({
+        user,
+        currentSessionId: sessionId,
+        isHydrated: true,
+      });
+
+      if (!authSubscription) {
+        const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_OUT') {
+            set({ user: null, currentSessionId: null });
+          } else if (event === 'SIGNED_IN') {
+            // Session rows are created only by login() or register().
+            resolveUser().then((nextUser) => {
+              if (nextUser) {
+                set({ user: nextUser });
+              }
+            });
           }
         });
+
+        authSubscription = listener.subscription;
       }
+    })().catch(() => {
+      set({ user: null, currentSessionId: null, isHydrated: true });
     });
+
+    return initializePromise;
   },
 
   login: async ({ email, password }) => {
@@ -131,10 +162,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
-    const sessionId = get().currentSessionId;
-    if (sessionId) {
-      await endSession(sessionId).catch(() => {});
+    const currentSessionId = get().currentSessionId;
+
+    if (currentSessionId) {
+      await endSession(currentSessionId).catch(() => {});
     }
+
     await signOut();
     set({ user: null, currentSessionId: null });
   },

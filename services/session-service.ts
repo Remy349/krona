@@ -30,6 +30,17 @@ export async function endSession(sessionId: string): Promise<void> {
     .eq('id', sessionId);
 }
 
+export async function closeActiveSessions(userId: string): Promise<void> {
+  await supabase
+    .from('user_sessions')
+    .update({
+      logged_out_at: new Date().toISOString(),
+      is_active: false,
+    })
+    .eq('user_id', userId)
+    .eq('is_active', true);
+}
+
 export async function updateLastActive(sessionId: string): Promise<void> {
   await supabase
     .from('user_sessions')
