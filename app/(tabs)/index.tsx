@@ -1,8 +1,9 @@
 import { FlashList } from '@shopify/flash-list';
 import { Plus } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 
 import { AppText, Card } from '@/components/ui';
 import { BalanceCard } from '@/components/finance/balance-card';
@@ -25,36 +26,45 @@ export default function HomeScreen() {
 
   const userId = user?.id;
 
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-    loadTransactions(userId);
-    loadCategories(userId);
-  }, [userId, loadTransactions, loadCategories]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) {
+        return;
+      }
+      loadTransactions(userId);
+      loadCategories(userId);
+    }, [userId, loadTransactions, loadCategories]),
+  );
 
-  const { income, expense } = useMemo(() => {
+  const { monthIncome, monthExpense, totalBalance } = useMemo(() => {
     const now = new Date();
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    let incomeTotal = 0;
-    let expenseTotal = 0;
+    let monthIncomeTotal = 0;
+    let monthExpenseTotal = 0;
+    let totalIncome = 0;
+    let totalExpense = 0;
 
     for (const transaction of transactions) {
-      if (!transaction.transaction_date.startsWith(month)) {
-        continue;
-      }
       if (transaction.type === 'income') {
-        incomeTotal += transaction.amount;
+        totalIncome += transaction.amount;
+        if (transaction.transaction_date.startsWith(month)) {
+          monthIncomeTotal += transaction.amount;
+        }
       } else {
-        expenseTotal += transaction.amount;
+        totalExpense += transaction.amount;
+        if (transaction.transaction_date.startsWith(month)) {
+          monthExpenseTotal += transaction.amount;
+        }
       }
     }
 
-    return { income: incomeTotal, expense: expenseTotal };
+    return {
+      monthIncome: monthIncomeTotal,
+      monthExpense: monthExpenseTotal,
+      totalBalance: totalIncome - totalExpense,
+    };
   }, [transactions]);
-
-  const balance = income - expense;
 
   const categoryNameById = useCallback(
     (categoryId: string | null) => {
@@ -94,7 +104,8 @@ export default function HomeScreen() {
           />
         )}
         keyExtractor={(item) => item.id}
-        contentContainerClassName="gap-3 px-5 pb-8"
+        ItemSeparatorComponent={() => <View className="h-2" />}
+        contentContainerClassName="gap-2 px-5 pb-8"
         ListHeaderComponent={
           <View className="gap-6 pt-4 pb-2">
             <View className="flex-row items-center justify-between">
@@ -117,9 +128,9 @@ export default function HomeScreen() {
             </View>
 
             <BalanceCard
-              balanceNio={balance}
-              incomeNio={income}
-              expenseNio={expense}
+              balanceNio={totalBalance}
+              incomeNio={monthIncome}
+              expenseNio={monthExpense}
               currency={currency}
             />
 

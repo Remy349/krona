@@ -33,7 +33,7 @@ export function BalanceCard({
         {currency === 'USD' ? (
           <View className="rounded-full bg-slate-800 px-2 py-0.5">
             <AppText variant="body" className="text-xs text-slate-400">
-              Tasa: compra {EXCHANGE_RATE_BUY} / venta {EXCHANGE_RATE_SELL}
+              Compra {EXCHANGE_RATE_BUY} / Venta {EXCHANGE_RATE_SELL}
             </AppText>
           </View>
         ) : null}
