@@ -33,14 +33,18 @@ function createAuthStorage(): {
   return AsyncStorage
 }
 
-export const supabase = createClient(
-  process.env.EXPO_PUBLIC_SUPABASE_URL!,
-  process.env.EXPO_PUBLIC_SUPABASE_KEY!,
-  {
-    auth: {
-      storage: createAuthStorage(),
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: false,
-    },
-  })
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || ''
+const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_KEY || ''
+
+if (!supabaseUrl || !supabaseKey) {
+  console.warn('⚠️ ATENCIÓN: Las credenciales de Supabase no están definidas.')
+}
+
+export const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: {
+    storage: createAuthStorage(),
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: false,
+  },
+})
